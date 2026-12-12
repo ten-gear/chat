@@ -2,7 +2,7 @@
 
 A website like chatgpt for running the 162M TenGear GPT-2 locally.
 
-Weights: https://huggingface.co/alexwmson/TenGear-llm. The training run is [ten-gear/llmtraining](https://github.com/ten-gear/llmtraining). The runtime is [`tengear`](https://www.npmjs.com/package/tengear) ^0.3.0.
+Weights: https://huggingface.co/alexwmson/TenGear-llm. The training run of the model can be found at [ten-gear/llmtraining](https://github.com/ten-gear/llmtraining). The website uses [`tengear`](https://www.npmjs.com/package/tengear) v0.3.0.
 
 ## Run
 
