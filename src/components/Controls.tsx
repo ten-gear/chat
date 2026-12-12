@@ -1,0 +1,74 @@
+export function Controls({
+    speed,
+    temperature,
+    paused,
+    canPause,
+    onSpeed,
+    onTemperature,
+    onResample,
+    onPause,
+}: {
+    speed: number;
+    temperature: number;
+    paused: boolean;
+    canPause: boolean;
+    onSpeed: (value: number) => void;
+    onTemperature: (value: number) => void;
+    onResample: () => void;
+    onPause: () => void;
+}) {
+    return (
+        <section className="card controls">
+            <label className="slider-row">
+                <span>Generation speed</span>
+                <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={speed}
+                    style={{ ["--fill" as string]: `${speed}%` }}
+                    onChange={event => onSpeed(Number(event.target.value))}
+                    aria-valuetext={`${speed}%`}
+                />
+                <span className="slider-value">{speed}%</span>
+                <button type="button" className="pause" onClick={onPause} disabled={!canPause} aria-label={paused ? "Resume" : "Pause"}>
+                    {paused ? <Play /> : <PauseBars />}
+                </button>
+            </label>
+            <label className="slider-row">
+                <span>Temperature</span>
+                <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.01}
+                    value={temperature}
+                    style={{ ["--fill" as string]: `${(temperature / 2) * 100}%` }}
+                    onChange={event => onTemperature(Number(event.target.value))}
+                    onPointerUp={onResample}
+                    onKeyUp={onResample}
+                    aria-valuetext={temperature.toFixed(2)}
+                />
+                <span className="slider-value">{temperature.toFixed(2)}</span>
+            </label>
+        </section>
+    );
+}
+
+function PauseBars() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <rect x="3" y="2" width="2.4" height="10" rx="0.6" fill="currentColor" />
+            <rect x="8.6" y="2" width="2.4" height="10" rx="0.6" fill="currentColor" />
+        </svg>
+    );
+}
+
+function Play() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M4 2.5v9l8-4.5-8-4.5Z" fill="currentColor" />
+        </svg>
+    );
+}

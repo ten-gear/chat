@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true
+  },
+  "include": [
+    "src/chat.ts",
+    "src/checkpoint.ts",
+    "src/checkpoint_format.ts",
+    "src/gpt2_config.ts",
+    "src/gpt2_encoder.ts",
+    "src/model.ts",
+    "src/sample.ts"
+  ]
+}

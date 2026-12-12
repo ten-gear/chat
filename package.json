@@ -1,0 +1,29 @@
+{
+  "name": "tengear-chat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Website like chatgpt for running the 162M TenGear GPT-2 locally.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.web.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "chat": "tsx src/chat.ts"
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "tengear": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2"
+  }
+}

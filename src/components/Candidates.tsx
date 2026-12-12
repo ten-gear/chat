@@ -1,0 +1,49 @@
+import type { ViewCandidate } from "../session.js";
+
+export function Candidates({
+    step,
+    temperature,
+    candidates,
+    sampledLabel,
+    interactive,
+    onChoose,
+}: {
+    step: number | null;
+    temperature: number;
+    candidates: ViewCandidate[];
+    sampledLabel: string | null;
+    interactive: boolean;
+    onChoose: (id: number) => void;
+}) {
+    return (
+        <section className="card candidates">
+            <h2>Next-token candidates</h2>
+            <p className="sub">{step === null ? "Top 10 by probability" : `Top 10 by probability · step ${step}`}</p>
+            <p className="hint">Click a token to branch the reply from here</p>
+            {candidates.length === 0
+                ? <p className="empty-candidates">Tokens show up here while the model is writing.</p>
+                : (
+                    <ol className="candidate-list">
+                        {candidates.map((candidate, index) => (
+                            <li key={candidate.id}>
+                                <button
+                                    type="button"
+                                    className={candidate.sampled ? "candidate sampled" : "candidate"}
+                                    onClick={() => onChoose(candidate.id)}
+                                    disabled={!interactive}
+                                >
+                                    <span className="rank">{index + 1}</span>
+                                    <span className="chip">{candidate.label}</span>
+                                    <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(2, candidate.probability * 100)}%` }} /></span>
+                                    <span className="percent">{Math.round(candidate.probability * 100)}%</span>
+                                </button>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+            {sampledLabel !== null
+                ? <p className="sampled">Sampled: <code>{sampledLabel}</code> · temp {temperature.toFixed(2)}</p>
+                : null}
+        </section>
+    );
+}
