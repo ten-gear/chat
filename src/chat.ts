@@ -81,7 +81,11 @@ async function chat(): Promise<void> {
                     stdout.write("\n");
                     return;
                 }
-                if (sample === EOT) break;
+                if (sample === EOT) {
+                    ids.push(sample);
+                    await sampleSpan(model, [sample], TEMPERATURE);
+                    break;
+                }
                 ids.push(sample);
                 stdout.write(encoder.decode([sample]));
                 if (ids.length >= limit) break;

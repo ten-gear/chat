@@ -66,7 +66,10 @@ export function Transcript({
                         </div>
                     ))}
                 {contextNote ? <p className="note">{contextNote}</p> : null}
-                {phase === "ready" && turns.length === 0 ? <p className="hint-copy">The model runs here, one token at a time.</p> : null}
+                {phase === "ready" && turns.length === 0 ? <p className="hint-copy">The model runs here, keep it simple. For example: <br />
+                    What color is the sky?<br />
+                    Write me a python function that sums an array of numbers
+                </p> : null}
                 {phase === "restoring" && turns.length > 0 ? <p className="note">{loadLabel}</p> : null}
             </div>
             {children}

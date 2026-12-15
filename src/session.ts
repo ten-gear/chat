@@ -350,7 +350,10 @@ export class Session {
                 this.phase = "restoring";
                 this.load = { label: "Restoring branch", fraction: null };
                 this.emit();
-                return this.replaySuffix(reply);
+                const replayed = await this.replaySuffix(reply);
+                if (replayed !== null && !reply.open)
+                    await this.commitEnd();
+                return replayed;
             });
             if (logits === null || this.runId !== runId)
                 return;
@@ -390,6 +393,14 @@ export class Session {
             }
             const token = choice ?? sampled;
             if (token === EOT) {
+                const committed = await this.withModel(async () => {
+                    if (this.runId !== runId)
+                        return false;
+                    await this.commitEnd();
+                    return true;
+                });
+                if (committed !== true || this.runId !== runId)
+                    return;
                 this.finish(runId);
                 return;
             }
@@ -535,6 +546,18 @@ export class Session {
             this.contextNote = "Saved conversation is longer than the context.";
         await this.forwardIds(fitted, false);
         this.contextIds = fitted.slice();
+    }
+
+    // The stop stays in the cache and out of the transcript, so the next user turn follows it.
+    private async commitEnd(): Promise<void> {
+        if (this.model === null)
+            return;
+        if (this.model.length + 1 > this.model.maxSeq) {
+            this.contextNote = "Context is full.";
+            return;
+        }
+        await this.forwardIds([EOT], false);
+        this.contextIds.push(EOT);
     }
 
     private async forwardIds(ids: number[], capture: boolean): Promise<{ logits: Float32Array; attention: Float32Array | null; ms: number }> {
@@ -937,6 +960,7 @@ function restoredContextIds(encoder: Encoder, turns: Turn[]): number[] {
         else {
             for (const node of activePath(turn.reply))
                 ids.push(node.id);
+            ids.push(EOT);
         }
     }
     return ids;
