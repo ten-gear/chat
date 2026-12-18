@@ -60,6 +60,7 @@ export type View = {
     canPause: boolean;
     canBranch: boolean;
     canReset: boolean;
+    webgpuHelp: boolean;
 };
 
 type TokenNode = {
@@ -126,6 +127,7 @@ export class Session {
     private busy = false;
     private lock: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
+    private webgpuHelp = false;
     private view: View;
 
     constructor() {
@@ -146,6 +148,7 @@ export class Session {
 
     async boot(): Promise<void> {
         this.phase = "loading";
+        this.webgpuHelp = false;
         this.load = { label: "Starting the runtime", fraction: null };
         this.emit();
         try {
@@ -153,7 +156,9 @@ export class Session {
                 await initBackend({ backend: "webgpu" });
             }
             catch {
-                await initBackend({ backend: "cpu" });
+                this.webgpuHelp = true;
+                this.emit();
+                return;
             }
             const backend = describeBackend(getBackendKind());
             this.backendLabel = backend.label;
@@ -780,6 +785,7 @@ export class Session {
             canPause: this.phase === "generating",
             canBranch: this.phase === "generating" || this.phase === "ready",
             canReset: this.phase !== "loading" && this.model !== null && this.encoder !== null,
+            webgpuHelp: this.webgpuHelp,
         };
     }
 

@@ -20,7 +20,10 @@ export function Controls({
     return (
         <section className="card controls">
             <label className="slider-row">
-                <span>Generation speed</span>
+                <span className="slider-name">
+                    Generation speed
+                    <span className="slider-tip" id="speed-hint" role="tooltip">How long the model waits before the next token. 0 waits a second, 100 doesn't wait.</span>
+                </span>
                 <input
                     type="range"
                     min={0}
@@ -29,15 +32,18 @@ export function Controls({
                     value={speed}
                     style={{ ["--fill" as string]: `${speed}%` }}
                     onChange={event => onSpeed(Number(event.target.value))}
-                    aria-valuetext={`${speed}%`}
+                    aria-describedby="speed-hint"
                 />
-                <span className="slider-value">{speed}%</span>
+                <span className="slider-value">{speed}</span>
                 <button type="button" className="pause" onClick={onPause} disabled={!canPause} aria-label={paused ? "Resume" : "Pause"}>
                     {paused ? <Play /> : <PauseBars />}
                 </button>
             </label>
             <label className="slider-row">
-                <span>Temperature</span>
+                <span className="slider-name">
+                    Temperature
+                    <span className="slider-tip" id="temperature-hint" role="tooltip">How random the next token is. 0 always picks the most likely, higher values sometimes choose rarer ones.</span>
+                </span>
                 <input
                     type="range"
                     min={0}
@@ -49,6 +55,7 @@ export function Controls({
                     onPointerUp={onResample}
                     onKeyUp={onResample}
                     aria-valuetext={temperature.toFixed(2)}
+                    aria-describedby="temperature-hint"
                 />
                 <span className="slider-value">{temperature.toFixed(2)}</span>
             </label>

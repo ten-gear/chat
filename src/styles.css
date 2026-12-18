@@ -383,6 +383,38 @@ a:hover { color: #111827; }
     align-items: center;
 }
 
+.slider-name {
+    position: relative;
+    width: max-content;
+    max-width: 100%;
+    justify-self: start;
+    cursor: help;
+}
+
+.slider-tip {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    bottom: calc(100% + 8px);
+    width: 220px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid #e5e7eb;
+    background: #f9fafb;
+    color: #4b5563;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 8px 24px rgba(17, 24, 39, 0.18);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.slider-name:hover .slider-tip {
+    opacity: 1;
+    visibility: visible;
+}
+
 .slider-value { text-align: right; font-variant-numeric: tabular-nums; color: #4b5563; }
 
 .pause {
@@ -451,6 +483,89 @@ input[type="range"]::-moz-range-track { background: transparent; border: 0; }
 
 .dot.webgpu { background: #22c55e; }
 .dot.cpu { background: #f59e0b; }
+
+.webgpu-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(243, 244, 246, 0.22);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+
+.webgpu-dialog {
+    width: min(440px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    padding: 22px 24px;
+    box-shadow: 0 16px 40px rgba(17, 24, 39, 0.12);
+}
+
+.webgpu-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.webgpu-dialog h2 {
+    margin: 0;
+    font-size: 18px;
+    letter-spacing: -0.03em;
+}
+
+.webgpu-lead {
+    margin: 8px 0 0;
+    color: #4b5563;
+}
+
+.webgpu-steps {
+    margin: 14px 0 0;
+    padding-left: 1.2em;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.webgpu-steps p { margin: 0; }
+
+.webgpu-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.webgpu-copy code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    background: #f3f4f6;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
+.webgpu-copy button, .webgpu-reload {
+    border: 0;
+    border-radius: 999px;
+    background: #16181d;
+    color: white;
+}
+
+.webgpu-copy button {
+    flex: none;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.webgpu-reload {
+    margin-top: 16px;
+    padding: 8px 16px;
+    font-weight: 500;
+}
 
 .footer { margin-top: 12px; font-size: 13px; flex: none; }
 

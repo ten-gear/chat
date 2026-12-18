@@ -29,7 +29,7 @@ export function Footer() {
             <a className="powered" href={site.tengear} target="_blank" rel="noreferrer">
                 Powered by <Logo size={14} /> <strong>TenGear</strong>
             </a>
-            <a href={site.orgGithub} target="_blank" rel="noreferrer">Organization GitHub</a>
+            <a href={site.orgGithub + "/core"} target="_blank" rel="noreferrer">TenGear GitHub</a>
         </footer>
     );
 }
