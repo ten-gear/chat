@@ -523,6 +523,28 @@ input[type="range"]::-moz-range-track { background: transparent; border: 0; }
 .dot.webgpu { background: #22c55e; }
 .dot.cpu { background: #f59e0b; }
 
+.webgpu-warn {
+    margin-right: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 15px;
+    line-height: 1;
+    vertical-align: -2px;
+    animation: webgpu-blink 1.2s step-end infinite;
+}
+
+.webgpu-dialog:focus { outline: none; }
+
+@keyframes webgpu-blink {
+    0%, 45% { opacity: 1; }
+    50%, 100% { opacity: 0.15; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .webgpu-warn { animation: none; }
+}
+
 .webgpu-scrim {
     position: fixed;
     inset: 0;
@@ -530,9 +552,7 @@ input[type="range"]::-moz-range-track { background: transparent; border: 0; }
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(243, 244, 246, 0.22);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: transparent;
 }
 
 .webgpu-dialog {

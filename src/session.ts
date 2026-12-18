@@ -157,6 +157,8 @@ export class Session {
             }
             catch {
                 this.webgpuHelp = true;
+                this.phase = "ready";
+                this.load = { label: "", fraction: null };
                 this.emit();
                 return;
             }

@@ -6,7 +6,6 @@ import { Controls } from "./components/Controls.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { Stats } from "./components/Stats.js";
 import { Transcript } from "./components/Transcript.js";
-import { WebGpuDialog } from "./components/WebGpuDialog.js";
 import { Session } from "./session.js";
 
 export function App({ session }: { session: Session }) {
@@ -27,6 +26,7 @@ export function App({ session }: { session: Session }) {
                     onHover={index => session.hover(index)}
                     onBranch={delta => session.shiftBranch(delta)}
                     canBranch={view.canBranch}
+                    webgpuHelp={view.webgpuHelp}
                 >
                     <Composer disabled={!view.canSend} generating={view.canPause} onSend={text => session.send(text)} onStop={() => session.stop()} />
                 </Transcript>
@@ -59,7 +59,6 @@ export function App({ session }: { session: Session }) {
                 </main>
                 <Footer />
             </div>
-            {view.webgpuHelp ? <WebGpuDialog /> : null}
         </div>
     );
 }

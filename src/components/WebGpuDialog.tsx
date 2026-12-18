@@ -1,12 +1,32 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { currentWebGpuClient, webgpuAdvice } from "../webgpu_help.js";
 import { Logo } from "./Logo.js";
 
-export function WebGpuDialog() {
+export function WebGpuDialog({ onClose }: { onClose: () => void }) {
     const advice = webgpuAdvice(currentWebGpuClient());
+    const panel = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        panel.current?.focus();
+    }, []);
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape")
+                onClose();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
     return (
-        <div className="webgpu-scrim">
-            <div className="webgpu-dialog card" role="dialog" aria-modal="true" aria-labelledby="webgpu-title">
+        <div className="webgpu-scrim" onClick={onClose}>
+            <div
+                className="webgpu-dialog card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="webgpu-title"
+                tabIndex={-1}
+                ref={panel}
+                onClick={event => event.stopPropagation()}
+            >
                 <div className="webgpu-title">
                     <Logo size={22} />
                     <h2 id="webgpu-title">Sorry, this demo needs WebGPU</h2>

@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { segmentReply } from "../code_blocks.js";
 import type { Phase, ViewToken, ViewTurn } from "../session.js";
+import { WebGpuDialog } from "./WebGpuDialog.js";
 
 export function Transcript({
     phase,
@@ -12,6 +13,7 @@ export function Transcript({
     onHover,
     onBranch,
     canBranch,
+    webgpuHelp,
     children,
 }: {
     phase: Phase;
@@ -23,9 +25,11 @@ export function Transcript({
     onHover: (contextIndex: number | null) => void;
     onBranch: (delta: number) => void;
     canBranch: boolean;
+    webgpuHelp: boolean;
     children: ReactNode;
 }) {
     const scroller = useRef<HTMLDivElement>(null);
+    const [helpOpen, setHelpOpen] = useState(false);
     const tokenCount = turns.reduce((total, turn) => total + (turn.role === "assistant" ? turn.tokens.length : 0), 0);
     useEffect(() => {
         const node = scroller.current;
@@ -55,7 +59,7 @@ export function Transcript({
                         </div>
                     ))}
                 {contextNote ? <p className="note">{contextNote}</p> : null}
-                {phase === "ready" && turns.length === 0 ? <p className="hint-copy">The model runs here, keep it simple. For example: <br />
+                {phase === "ready" && turns.length === 0 ? <p className="hint-copy">The model runs here, keep it simple. For example: {webgpuHelp ? <button type="button" className="webgpu-warn" onClick={() => setHelpOpen(true)} aria-label="WebGPU is unavailable">⚠️</button> : null}<br />
                     What is the capital of France?<br />
                     Write me a Python function that sums an array of numbers<br />
                     Write a C++ function that determines whether a number is prime
@@ -63,6 +67,7 @@ export function Transcript({
                 {phase === "restoring" && turns.length > 0 ? <p className="note">{loadLabel}</p> : null}
             </div>
             {children}
+            {helpOpen ? <WebGpuDialog onClose={() => setHelpOpen(false)} /> : null}
         </section>
     );
 }
