@@ -10,6 +10,9 @@ import { type ChatGPT2 } from "./model.js";
 
 const WEIGHTS_REPO = "https://huggingface.co/alexwmson/TenGear-llm";
 const WEIGHTS_BASE = `${WEIGHTS_REPO}/resolve/main`;
+const MANIFEST_URL = `${WEIGHTS_BASE}/training-state.json`;
+const TENSORS_URL = `${WEIGHTS_BASE}/model.safetensors`;
+const WEIGHT_CACHE = "tengear-weights";
 
 export type LoadProgress = {
     label: string;
@@ -28,7 +31,7 @@ const EXPAND_CHUNK = 1_048_576;
 
 export async function readCheckpointManifest(onProgress?: (progress: LoadProgress) => void): Promise<TrainingState> {
     onProgress?.({ label: "Reading checkpoint", fraction: null });
-    const response = await fetchWeights(`${WEIGHTS_BASE}/training-state.json`, "training-state.json");
+    const response = await cachedOrFetched(MANIFEST_URL, MANIFEST_URL, "training-state.json");
     const state = parseTrainingState(await response.json());
     assertSameNumbers("model", gpt2ModelConfig, state.model);
     return state;
@@ -39,14 +42,21 @@ export async function loadBrowserWeights(
     state: TrainingState,
     onProgress: (progress: LoadProgress) => void,
 ): Promise<void> {
-    const response = await fetchWeights(`${WEIGHTS_BASE}/model.safetensors`, "model.safetensors");
-    const lengthHeader = response.headers.get("content-length");
-    const total = lengthHeader === null ? null : Number(lengthHeader);
+    const cacheKey = `${TENSORS_URL}?step=${state.step}`;
+    const cache = await openWeightCache();
+    const cached = cache ? await cache.match(cacheKey) : undefined;
+    const response = cached ?? await fetchWeights(TENSORS_URL, "model.safetensors");
     if (response.body === null)
         throw new Error(`Could not download model.safetensors from ${WEIGHTS_REPO}.`);
+    const storing = cached === undefined && cache
+        ? cache.put(cacheKey, response.clone()).then(() => dropOtherSteps(cache, cacheKey)).catch(() => {})
+        : Promise.resolve();
+    const lengthHeader = response.headers.get("content-length");
+    const total = lengthHeader === null ? null : Number(lengthHeader);
     const bytes = await readBody(response.body, total, fraction => {
-        onProgress({ label: "Downloading weights", fraction });
+        onProgress({ label: cached === undefined ? "Downloading weights" : "Loading cached weights", fraction });
     });
+    await storing;
     const { tensors, data } = parseSafetensors(bytes);
     assertSafetensors(tensors, state);
 
@@ -71,6 +81,37 @@ export async function loadBrowserWeights(
         if (record.numel > EXPAND_CHUNK || index % 8 === 0 || index === state.parameters.length - 1)
             await pause();
     }
+}
+
+async function cachedOrFetched(networkUrl: string, cacheKey: string, label: string): Promise<Response> {
+    const cache = await openWeightCache();
+    const cached = cache ? await cache.match(cacheKey) : undefined;
+    if (cached)
+        return cached;
+    const response = await fetchWeights(networkUrl, label);
+    if (cache)
+        void cache.put(cacheKey, response.clone()).catch(() => {});
+    return response;
+}
+
+async function openWeightCache(): Promise<Cache | null> {
+    if (typeof caches === "undefined")
+        return null;
+    try {
+        return await caches.open(WEIGHT_CACHE);
+    }
+    catch {
+        return null;
+    }
+}
+
+async function dropOtherSteps(cache: Cache, current: string): Promise<void> {
+    const keys = await cache.keys();
+    await Promise.all(keys.map(request => {
+        if (!request.url.includes("model.safetensors") || request.url === current)
+            return;
+        return cache.delete(request);
+    }));
 }
 
 async function fetchWeights(url: string, label: string): Promise<Response> {

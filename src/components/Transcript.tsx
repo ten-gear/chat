@@ -56,8 +56,9 @@ export function Transcript({
                     ))}
                 {contextNote ? <p className="note">{contextNote}</p> : null}
                 {phase === "ready" && turns.length === 0 ? <p className="hint-copy">The model runs here, keep it simple. For example: <br />
-                    What color is the sky?<br />
-                    Write me a python function that sums an array of numbers
+                    What is the capital of France?<br />
+                    Write me a Python function that sums an array of numbers<br />
+                    Write a C++ function that determines whether a number is prime
                 </p> : null}
                 {phase === "restoring" && turns.length > 0 ? <p className="note">{loadLabel}</p> : null}
             </div>
