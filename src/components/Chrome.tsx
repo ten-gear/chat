@@ -8,7 +8,7 @@ export function Navbar({ label }: { label: string }) {
             <div className="navbar-inner">
                 <div className="brand">
                     <span className="mark" aria-hidden="true"><Logo size={28} /></span>
-                    <span className="wordmark">lobotomy-pt</span>
+                    <span className="wordmark">LobotomyPT</span>
                     <span className="pill">{label}</span>
                 </div>
                 <nav className="nav-links" aria-label="Profile">

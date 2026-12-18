@@ -29,7 +29,7 @@ export function Composer({
             <input
                 value={text}
                 onChange={event => setText(event.target.value)}
-                placeholder="Ask lobotomy-pt"
+                placeholder="Ask LobotomyPT"
                 aria-label="Message"
                 disabled={disabled}
             />
