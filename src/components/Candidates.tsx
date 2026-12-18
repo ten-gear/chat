@@ -33,7 +33,7 @@ export function Candidates({
                                     disabled={!interactive}
                                 >
                                     <span className="rank">{index + 1}</span>
-                                    <span className="chip">{candidate.label}</span>
+                                    <span className="chip">{visibleToken(candidate.label)}</span>
                                     <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(2, candidate.probability * 100)}%` }} /></span>
                                     <span className="percent">{Math.round(candidate.probability * 100)}%</span>
                                 </button>
@@ -42,8 +42,15 @@ export function Candidates({
                     </ol>
                 )}
             {sampledLabel !== null
-                ? <p className="sampled">Sampled: <code>{sampledLabel}</code> · temp {temperature.toFixed(2)}</p>
+                ? <p className="sampled">Sampled: <code>{visibleToken(sampledLabel)}</code> · temp {temperature.toFixed(2)}</p>
                 : null}
         </section>
     );
+}
+
+function visibleToken(text: string): string {
+    let index = 0;
+    while (text[index] === " ")
+        index += 1;
+    return " ".repeat(index) + text.slice(index).replaceAll("\n", "↵").replaceAll("\t", "⇥");
 }
