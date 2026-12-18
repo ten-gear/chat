@@ -83,6 +83,7 @@ export async function loadBrowserWeights(
     }
 }
 
+// Syncing function for weights so we don't have to download the weights every time the page is loaded
 async function cachedOrFetched(networkUrl: string, cacheKey: string, label: string): Promise<Response> {
     const cache = await openWeightCache();
     const cached = cache ? await cache.match(cacheKey) : undefined;
