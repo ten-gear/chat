@@ -1,4 +1,4 @@
-import { Module, Parameter, Tensor, TensorData } from "tengear";
+import { Module, Parameter, Tensor, TensorData, writeStorage } from "tengear";
 
 export const CHECKPOINT_VERSION = 1;
 
@@ -64,6 +64,33 @@ export function weightTargets(model: Module, state: TrainingState): Tensor[] {
             throw new Error(`parameter ${record.name} shape does not match the checkpoint`);
         return tensor;
     });
+}
+
+// File order is [in, out]. Packing [out, in] makes the in axis contiguous, which is the
+// column-major GEMV. The shape stays [in, out] so the checkpoint manifest still matches.
+export function writeParameter(name: string, tensor: Tensor, values: Float32Array): void {
+    const shape = tensor.data._shape;
+    if (name.endsWith(".weights") && shape.length === 2) {
+        const inSize = shape[0]!;
+        const outSize = shape[1]!;
+        if (inSize * outSize !== values.length)
+            throw new Error(`parameter ${name} has ${values.length} values, expected ${inSize * outSize}`);
+        writeStorage(tensor.data._storage, transposeInOut(values, inSize, outSize));
+        tensor.data._stride[0] = 1;
+        tensor.data._stride[1] = inSize;
+        return;
+    }
+    writeStorage(tensor.data._storage, values);
+}
+
+function transposeInOut(values: Float32Array, inSize: number, outSize: number): Float32Array {
+    const out = new Float32Array(values.length);
+    for (let i = 0; i < inSize; i++) {
+        const row = i * outSize;
+        for (let o = 0; o < outSize; o++)
+            out[o * inSize + i] = values[row + o]!;
+    }
+    return out;
 }
 
 export function parseTrainingState(value: unknown): TrainingState {

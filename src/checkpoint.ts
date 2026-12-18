@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import { open, readFile, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { Module, writeStorage } from "tengear";
+import { Module } from "tengear";
 import {
     assertSameNumbers,
     checkpointStep,
     parseTrainingState,
     weightBytes,
     weightTargets,
+    writeParameter,
     type CheckpointModelConfig,
     type TrainingState,
 } from "./checkpoint_format.js";
@@ -56,7 +57,7 @@ async function loadModelFile(path: string, state: TrainingState, tensors: Return
             const tensor = tensors[index];
             if (tensor === undefined)
                 throw new Error(`checkpoint parameter ${record.name} is not in the model`);
-            writeStorage(tensor.data._storage, await readFloat32(file, record.numel));
+            writeParameter(record.name, tensor, await readFloat32(file, record.numel));
         }
     }
     finally {

@@ -439,7 +439,6 @@ export class Session {
                 return;
             pending = produced;
             this.active().updatedAt = Date.now();
-            this.persist();
         }
     }
 
@@ -600,7 +599,6 @@ export class Session {
     private async wait(runId: number): Promise<number | null> {
         const started = performance.now();
         if (delayMs(this.speed) === 0 && !this.paused) {
-            await sleep(0);
             if (this.runId !== runId)
                 return null;
             return this.takeChoice();

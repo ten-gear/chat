@@ -1,8 +1,8 @@
-import { writeStorage } from "tengear";
 import {
     assertSameNumbers,
     parseTrainingState,
     weightTargets,
+    writeParameter,
     type TrainingState,
 } from "./checkpoint_format.js";
 import { gpt2ModelConfig } from "./gpt2_config.js";
@@ -62,7 +62,7 @@ export async function loadBrowserWeights(
                 fraction: (written + done) / totalValues,
             });
         });
-        writeStorage(targets[index]!.data._storage, values);
+        writeParameter(record.name, targets[index]!, values);
         written += record.numel;
         onProgress({
             label: "Expanding weights",
