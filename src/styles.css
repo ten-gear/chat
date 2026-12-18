@@ -211,6 +211,45 @@ a:hover { color: #111827; }
     line-height: 1.85;
 }
 
+.code-block {
+    align-self: stretch;
+    max-width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    background: #f6f7f9;
+    border: 1px solid #e7e8ee;
+    border-radius: 12px;
+}
+
+.code-lang {
+    display: block;
+    margin-bottom: 6px;
+    color: #8b909a;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+
+.code-body {
+    display: block;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+}
+
+.code-body .token { padding: 0; }
+
+.inline-code {
+    background: #f3f4f6;
+    border: 1px solid #e7e8ee;
+    border-radius: 5px;
+    padding: 0 4px;
+}
+
+.inline-code .token { padding: 0; }
+
 .token {
     white-space: pre-wrap;
     border-radius: 5px;

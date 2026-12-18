@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Phase, ViewTurn } from "../session.js";
+import { segmentReply } from "../code_blocks.js";
+import type { Phase, ViewToken, ViewTurn } from "../session.js";
 
 export function Transcript({
     phase,
@@ -41,20 +42,8 @@ export function Transcript({
                 {turns.map((turn, index) => turn.role === "user"
                     ? <p key={index} className="user-bubble">{turn.content}</p>
                     : (
-                        <div key={index} className="assistant">
-                            <p className="tokens" onMouseLeave={() => onHover(null)}>
-                                {turn.tokens.map(token => (
-                                    <span
-                                        key={token.key}
-                                        className={tokenClass(token.hovered, token.heat)}
-                                        style={token.heat > 0 ? { ["--heat" as string]: token.heat.toFixed(3) } : undefined}
-                                        onMouseEnter={token.interactive ? () => onHover(token.contextIndex) : undefined}
-                                    >
-                                        {token.text}
-                                    </span>
-                                ))}
-                                {turn.live ? <span className="cursor" aria-hidden="true" /> : null}
-                            </p>
+                        <div key={index} className="assistant" onMouseLeave={() => onHover(null)}>
+                            <Reply tokens={turn.tokens} live={turn.live} onHover={onHover} />
                             {turn.fork ? (
                                 <p className="branch">
                                     Branched at step {turn.fork.step}
@@ -89,6 +78,49 @@ function Status({ label, fraction, error }: { label: string; fraction: number | 
                     </div>
                 )}
         </div>
+    );
+}
+
+function Reply({ tokens, live, onHover }: { tokens: ViewToken[]; live: boolean; onHover: (contextIndex: number | null) => void }) {
+    const segments = segmentReply(tokens);
+    if (segments.length === 0)
+        return live ? <p className="tokens"><span className="cursor" aria-hidden="true" /></p> : null;
+    return segments.map((segment, index) => {
+        const last = index === segments.length - 1;
+        const cursor = last && live ? <span className="cursor" aria-hidden="true" /> : null;
+        if (segment.kind === "code")
+            return (
+                <pre key={index} className="code-block">
+                    {segment.language.length > 0 ? <span className="code-lang">{segment.language}</span> : null}
+                    <code className="code-body">{spans(segment.pieces, onHover)}{cursor}</code>
+                </pre>
+            );
+        return (
+            <p key={index} className="tokens">
+                {segment.runs.map((run, runIndex) => run.inline
+                    ? <code key={runIndex} className="inline-code">{spans(run.pieces, onHover)}</code>
+                    : spans(run.pieces, onHover, runIndex))}
+                {cursor}
+            </p>
+        );
+    });
+}
+
+function spans(pieces: { token: ViewToken; text: string; part: number }[], onHover: (contextIndex: number | null) => void, keyPrefix = 0) {
+    return pieces.map(piece => (
+        <TokenSpan key={`${keyPrefix}-${piece.token.key}-${piece.part}`} token={piece.token} text={piece.text} onHover={onHover} />
+    ));
+}
+
+function TokenSpan({ token, text, onHover }: { token: ViewToken; text: string; onHover: (contextIndex: number | null) => void }) {
+    return (
+        <span
+            className={tokenClass(token.hovered, token.heat)}
+            style={token.heat > 0 ? { ["--heat" as string]: token.heat.toFixed(3) } : undefined}
+            onMouseEnter={token.interactive ? () => onHover(token.contextIndex) : undefined}
+        >
+            {text}
+        </span>
     );
 }
 
