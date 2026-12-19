@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Candidates } from "./components/Candidates.js";
 import { Composer } from "./components/Composer.js";
 import { Footer, Navbar } from "./components/Chrome.js";
@@ -10,6 +10,16 @@ import { Session } from "./session.js";
 
 export function App({ session }: { session: Session }) {
     const view = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const closeHistory = () => setHistoryOpen(false);
+    const newChat = () => {
+        session.newChat();
+        closeHistory();
+    };
+    const openChat = (id: string) => {
+        session.openChat(id);
+        closeHistory();
+    };
     return (
         <div className="shell">
             <Navbar label={view.paramsLabel} />
@@ -27,6 +37,13 @@ export function App({ session }: { session: Session }) {
                     onBranch={delta => session.shiftBranch(delta)}
                     canBranch={view.canBranch}
                     webgpuHelp={view.webgpuHelp}
+                    chats={view.chats}
+                    historyOpen={historyOpen}
+                    historyDisabled={!view.canReset}
+                    onHistoryToggle={() => setHistoryOpen(open => !open)}
+                    onHistoryClose={closeHistory}
+                    onNewChat={newChat}
+                    onOpenChat={openChat}
                 >
                     <Composer disabled={!view.canSend} generating={view.canPause} onSend={text => session.send(text)} onStop={() => session.stop()} />
                 </Transcript>

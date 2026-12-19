@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { segmentReply } from "../code_blocks.js";
 import type { Phase, ViewToken, ViewTurn } from "../session.js";
+import { ChatHistory, type ChatItem } from "./Sidebar.js";
 import { WebGpuDialog } from "./WebGpuDialog.js";
 
 export function Transcript({
@@ -14,6 +15,13 @@ export function Transcript({
     onBranch,
     canBranch,
     webgpuHelp,
+    chats,
+    historyOpen,
+    historyDisabled,
+    onHistoryToggle,
+    onHistoryClose,
+    onNewChat,
+    onOpenChat,
     children,
 }: {
     phase: Phase;
@@ -26,9 +34,17 @@ export function Transcript({
     onBranch: (delta: number) => void;
     canBranch: boolean;
     webgpuHelp: boolean;
+    chats: ChatItem[];
+    historyOpen: boolean;
+    historyDisabled: boolean;
+    onHistoryToggle: () => void;
+    onHistoryClose: () => void;
+    onNewChat: () => void;
+    onOpenChat: (id: string) => void;
     children: ReactNode;
 }) {
     const scroller = useRef<HTMLDivElement>(null);
+    const swipe = useRef<{ x: number; y: number } | null>(null);
     const [helpOpen, setHelpOpen] = useState(false);
     const tokenCount = turns.reduce((total, turn) => total + (turn.role === "assistant" ? turn.tokens.length : 0), 0);
     useEffect(() => {
@@ -37,16 +53,59 @@ export function Transcript({
             node.scrollTop = node.scrollHeight;
     }, [tokenCount, phase, turns.length]);
 
+    const onDrawerTouchStart = (event: TouchEvent<HTMLElement>) => {
+        const touch = event.changedTouches[0];
+        swipe.current = { x: touch.clientX, y: touch.clientY };
+    };
+    const onDrawerTouchEnd = (event: TouchEvent<HTMLElement>) => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (start === null)
+            return;
+        const touch = event.changedTouches[0];
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (dx < -40 && Math.abs(dx) > Math.abs(dy))
+            onHistoryClose();
+    };
+
     return (
         <section className="card transcript-card">
-            <div className="transcript" ref={scroller} aria-live="polite">
+            <div className="chat-toolbar">
+                <button
+                    type="button"
+                    className="history-toggle"
+                    aria-expanded={historyOpen}
+                    aria-controls="chat-history-drawer"
+                    onClick={onHistoryToggle}
+                >
+                    ☰ History
+                </button>
+                <button type="button" className="chat-new" onClick={onNewChat} disabled={historyDisabled}>+ New chat</button>
+            </div>
+            <div
+                className="transcript"
+                ref={scroller}
+                aria-live="polite"
+                onPointerUp={event => {
+                    if (event.pointerType !== "mouse")
+                        onHover(null);
+                }}
+            >
                 {phase === "loading" || phase === "error" || (phase === "restoring" && turns.length === 0)
                     ? <Status label={phase === "error" ? error ?? "The model failed to load." : loadLabel} fraction={phase === "error" ? null : loadFraction} error={phase === "error"} />
                     : null}
                 {turns.map((turn, index) => turn.role === "user"
                     ? <p key={index} className="user-bubble">{turn.content}</p>
                     : (
-                        <div key={index} className="assistant" onMouseLeave={() => onHover(null)}>
+                        <div
+                            key={index}
+                            className="assistant"
+                            onPointerLeave={event => {
+                                if (event.pointerType === "mouse")
+                                    onHover(null);
+                            }}
+                        >
                             <Reply tokens={turn.tokens} live={turn.live} onHover={onHover} />
                             {turn.fork ? (
                                 <p className="branch">
@@ -67,6 +126,19 @@ export function Transcript({
                 {phase === "restoring" && turns.length > 0 ? <p className="note">{loadLabel}</p> : null}
             </div>
             {children}
+            <div
+                className={historyOpen ? "history-scrim open" : "history-scrim"}
+                onClick={onHistoryClose}
+            />
+            <aside
+                id="chat-history-drawer"
+                className={historyOpen ? "history-drawer open" : "history-drawer"}
+                aria-hidden={!historyOpen}
+                onTouchStart={onDrawerTouchStart}
+                onTouchEnd={onDrawerTouchEnd}
+            >
+                <ChatHistory chats={chats} disabled={historyDisabled} onNew={onNewChat} onOpen={onOpenChat} />
+            </aside>
             {helpOpen ? <WebGpuDialog onClose={() => setHelpOpen(false)} /> : null}
         </section>
     );
@@ -123,7 +195,16 @@ function TokenSpan({ token, text, onHover }: { token: ViewToken; text: string; o
         <span
             className={tokenClass(token.hovered, token.heat)}
             style={token.heat > 0 ? { ["--heat" as string]: token.heat.toFixed(3) } : undefined}
-            onMouseEnter={token.interactive ? () => onHover(token.contextIndex) : undefined}
+            onPointerEnter={token.interactive ? event => {
+                if (event.pointerType === "mouse")
+                    onHover(token.contextIndex);
+            } : undefined}
+            onPointerUp={token.interactive ? event => {
+                if (event.pointerType === "mouse")
+                    return;
+                event.stopPropagation();
+                onHover(token.hovered ? null : token.contextIndex);
+            } : undefined}
         >
             {text}
         </span>

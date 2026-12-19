@@ -21,7 +21,8 @@ export function Controls({
         <section className="card controls">
             <label className="slider-row">
                 <span className="slider-name">
-                    Generation speed
+                    <span className="label-desktop">Generation speed</span>
+                    <span className="label-mobile">Speed</span>
                     <span className="slider-tip" id="speed-hint" role="tooltip">How long the model waits before the next token. 0 waits a second, 100 doesn't wait.</span>
                 </span>
                 <input
@@ -41,7 +42,8 @@ export function Controls({
             </label>
             <label className="slider-row">
                 <span className="slider-name">
-                    Temperature
+                    <span className="label-desktop">Temperature</span>
+                    <span className="label-mobile">Temperature</span>
                     <span className="slider-tip" id="temperature-hint" role="tooltip">How random the next token is. 0 always picks the most likely, higher values sometimes choose rarer ones.</span>
                 </span>
                 <input
@@ -59,6 +61,9 @@ export function Controls({
                 />
                 <span className="slider-value">{temperature.toFixed(2)}</span>
             </label>
+            <button type="button" className="pause-wide" onClick={onPause} disabled={!canPause}>
+                {paused ? "▶ Resume" : "❚❚ Pause"}
+            </button>
         </section>
     );
 }

@@ -1,16 +1,18 @@
-export function Sidebar({
+export type ChatItem = { id: string; title: string; active: boolean };
+
+export function ChatHistory({
     chats,
     disabled,
     onNew,
     onOpen,
 }: {
-    chats: { id: string; title: string; active: boolean }[];
+    chats: ChatItem[];
     disabled: boolean;
     onNew: () => void;
     onOpen: (id: string) => void;
 }) {
     return (
-        <section className="card sidebar">
+        <>
             <button type="button" className="new-chat" onClick={onNew} disabled={disabled}>+ New chat</button>
             <p className="recents-label">Recents</p>
             <div className="recents">
@@ -27,6 +29,24 @@ export function Sidebar({
                         </button>
                     ))}
             </div>
+        </>
+    );
+}
+
+export function Sidebar({
+    chats,
+    disabled,
+    onNew,
+    onOpen,
+}: {
+    chats: ChatItem[];
+    disabled: boolean;
+    onNew: () => void;
+    onOpen: (id: string) => void;
+}) {
+    return (
+        <section className="card sidebar">
+            <ChatHistory chats={chats} disabled={disabled} onNew={onNew} onOpen={onOpen} />
         </section>
     );
 }

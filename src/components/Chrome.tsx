@@ -17,6 +17,7 @@ export function Navbar({ label }: { label: string }) {
                     <a href={site.x} target="_blank" rel="noreferrer">X</a>
                 </nav>
             </div>
+            <p className="params-line">{label}</p>
         </header>
     );
 }
