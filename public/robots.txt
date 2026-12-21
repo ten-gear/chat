@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://lobotomypt.com/sitemap.xml
+Sitemap: https://tengear.ca/sitemap.xml

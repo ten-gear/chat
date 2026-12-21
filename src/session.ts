@@ -5,7 +5,7 @@ import { createChatGpt2, residentBytes, type ChatGPT2 } from "./model.js";
 import { pickToken, rankCandidates } from "./sample.js";
 import { loadBrowserWeights, readCheckpointManifest, type LoadProgress } from "./weights.js";
 
-const STORAGE_KEY = "lobotomy-pt.chats";
+const STORAGE_KEY = "tengear.chats";
 const PREFILL_CHUNK = 64;
 
 export type Phase = "loading" | "ready" | "generating" | "restoring" | "error";
@@ -764,7 +764,7 @@ export class Session {
             load: this.load,
             error: this.error,
             contextNote: this.contextNote,
-            paramsLabel: `${millions}M params · runs in your browser`,
+            paramsLabel: `${millions}M model, trained and run on TenGear, my from-scratch ML framework. No server.`,
             backendLabel: this.backendLabel,
             backendTone: this.backendTone,
             tokensPerSecond: this.tokensPerSecond,
