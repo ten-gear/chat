@@ -16,8 +16,15 @@ const WEIGHT_CACHE = "tengear-weights";
 
 export type LoadProgress = {
     label: string;
+    detail: string | null;
     fraction: number | null;
+    received?: number;
+    total?: number | null;
 };
+
+const CHECKPOINT_DETAIL = "Some simple sanity checks before downloading or loading the weights.";
+const DOWNLOAD_DETAIL = "Weights are stored as FP16 on Hugging Face for speed.";
+const EXPAND_DETAIL = "Each FP16 value is converted to FP32 so the WebGPU kernels can run.";
 
 type Safetensor = {
     dtype: string;
@@ -30,8 +37,19 @@ const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const EXPAND_CHUNK = 1_048_576;
 
 export async function readCheckpointManifest(onProgress?: (progress: LoadProgress) => void): Promise<TrainingState> {
-    onProgress?.({ label: "Reading checkpoint", fraction: null });
-    const response = await cachedOrFetched(MANIFEST_URL, MANIFEST_URL, "training-state.json");
+    onProgress?.({
+        label: "Reading checkpoint",
+        detail: CHECKPOINT_DETAIL,
+        fraction: null,
+    });
+    const { response, cached } = await cachedOrFetched(MANIFEST_URL, MANIFEST_URL, "training-state.json");
+    if (cached) {
+        onProgress?.({
+            label: "Reading cached checkpoint",
+            detail: CHECKPOINT_DETAIL,
+            fraction: null,
+        });
+    }
     const state = parseTrainingState(await response.json());
     assertSameNumbers("model", gpt2ModelConfig, state.model);
     return state;
@@ -52,9 +70,25 @@ export async function loadBrowserWeights(
         ? cache.put(cacheKey, response.clone()).then(() => dropOtherSteps(cache, cacheKey)).catch(() => {})
         : Promise.resolve();
     const lengthHeader = response.headers.get("content-length");
-    const total = lengthHeader === null ? null : Number(lengthHeader);
-    const bytes = await readBody(response.body, total, fraction => {
-        onProgress({ label: cached === undefined ? "Downloading weights" : "Loading cached weights", fraction });
+    const declared = lengthHeader === null ? null : Number(lengthHeader);
+    const total = declared !== null && Number.isFinite(declared) && declared >= 0 ? declared : null;
+    const fromCache = cached !== undefined;
+    const downloadLabel = fromCache ? "Loading cached weights" : "Downloading weights";
+    onProgress({
+        label: downloadLabel,
+        detail: DOWNLOAD_DETAIL,
+        fraction: total !== null && total > 0 ? 0 : null,
+        received: 0,
+        total,
+    });
+    const bytes = await readBody(response.body, total, (received, expected) => {
+        onProgress({
+            label: downloadLabel,
+            detail: DOWNLOAD_DETAIL,
+            fraction: expected !== null && expected > 0 ? Math.min(1, received / expected) : null,
+            received,
+            total: expected,
+        });
     });
     await storing;
     const { tensors, data } = parseSafetensors(bytes);
@@ -69,6 +103,7 @@ export async function loadBrowserWeights(
         const values = await expandFloat16(data.subarray(tensor.start, tensor.end), done => {
             onProgress({
                 label: "Expanding weights",
+                detail: EXPAND_DETAIL,
                 fraction: (written + done) / totalValues,
             });
         });
@@ -76,6 +111,7 @@ export async function loadBrowserWeights(
         written += record.numel;
         onProgress({
             label: "Expanding weights",
+            detail: EXPAND_DETAIL,
             fraction: written / totalValues,
         });
         if (record.numel > EXPAND_CHUNK || index % 8 === 0 || index === state.parameters.length - 1)
@@ -84,15 +120,15 @@ export async function loadBrowserWeights(
 }
 
 // Syncing function for weights so we don't have to download the weights every time the page is loaded
-async function cachedOrFetched(networkUrl: string, cacheKey: string, label: string): Promise<Response> {
+async function cachedOrFetched(networkUrl: string, cacheKey: string, label: string): Promise<{ response: Response; cached: boolean }> {
     const cache = await openWeightCache();
     const cached = cache ? await cache.match(cacheKey) : undefined;
     if (cached)
-        return cached;
+        return { response: cached, cached: true };
     const response = await fetchWeights(networkUrl, label);
     if (cache)
         void cache.put(cacheKey, response.clone()).catch(() => {});
-    return response;
+    return { response, cached: false };
 }
 
 async function openWeightCache(): Promise<Cache | null> {
@@ -230,7 +266,7 @@ function float16BitsToFloat32(half: number): number {
 async function readBody(
     body: ReadableStream<Uint8Array>,
     expected: number | null,
-    onFraction: (fraction: number | null) => void,
+    onBytes: (received: number, total: number | null) => void,
 ): Promise<Uint8Array> {
     const reader = body.getReader();
     if (expected !== null && Number.isFinite(expected) && expected >= 0) {
@@ -246,7 +282,7 @@ async function readBody(
                 throw new Error(`model.safetensors is larger than its declared size of ${expected} bytes`);
             bytes.set(value, offset);
             offset += value.byteLength;
-            onFraction(expected > 0 ? Math.min(1, offset / expected) : null);
+            onBytes(offset, expected);
         }
         if (offset !== expected)
             throw new Error(`model.safetensors is ${offset} bytes, expected ${expected}`);
@@ -262,7 +298,7 @@ async function readBody(
             continue;
         chunks.push(value);
         received += value.byteLength;
-        onFraction(null);
+        onBytes(received, null);
     }
     const bytes = new Uint8Array(received);
     let offset = 0;

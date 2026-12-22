@@ -28,8 +28,7 @@ export function App({ session }: { session: Session }) {
                 <Sidebar chats={view.chats} disabled={!view.canReset} onNew={() => session.newChat()} onOpen={id => session.openChat(id)} />
                 <Transcript
                     phase={view.phase}
-                    loadLabel={view.load.label}
-                    loadFraction={view.load.fraction}
+                    load={view.load}
                     error={view.error}
                     contextNote={view.contextNote}
                     turns={view.turns}

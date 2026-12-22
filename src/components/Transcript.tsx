@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { segmentReply } from "../code_blocks.js";
 import type { Phase, ViewToken, ViewTurn } from "../session.js";
+import type { LoadProgress } from "../weights.js";
 import { ChatHistory, type ChatItem } from "./Sidebar.js";
 import { WebGpuDialog } from "./WebGpuDialog.js";
 
 export function Transcript({
     phase,
-    loadLabel,
-    loadFraction,
+    load,
     error,
     contextNote,
     turns,
@@ -25,8 +25,7 @@ export function Transcript({
     children,
 }: {
     phase: Phase;
-    loadLabel: string;
-    loadFraction: number | null;
+    load: LoadProgress;
     error: string | null;
     contextNote: string | null;
     turns: ViewTurn[];
@@ -93,7 +92,7 @@ export function Transcript({
                 }}
             >
                 {phase === "loading" || phase === "error" || (phase === "restoring" && turns.length === 0)
-                    ? <Status label={phase === "error" ? error ?? "The model failed to load." : loadLabel} fraction={phase === "error" ? null : loadFraction} error={phase === "error"} />
+                    ? <Status load={phase === "error" ? { label: error ?? "The model failed to load.", detail: null, fraction: null } : load} error={phase === "error"} />
                     : null}
                 {turns.map((turn, index) => turn.role === "user"
                     ? <p key={index} className="user-bubble">{turn.content}</p>
@@ -123,7 +122,7 @@ export function Transcript({
                     Write me a Python function that sums an array of numbers<br />
                     Write a C++ function that determines whether a number is prime
                 </p> : null}
-                {phase === "restoring" && turns.length > 0 ? <p className="note">{loadLabel}</p> : null}
+                {phase === "restoring" && turns.length > 0 ? <p className="note">{load.label}</p> : null}
             </div>
             {children}
             <div
@@ -144,19 +143,33 @@ export function Transcript({
     );
 }
 
-function Status({ label, fraction, error }: { label: string; fraction: number | null; error: boolean }) {
+function Status({ load, error }: { load: LoadProgress; error: boolean }) {
+    const bytes = error ? null : formatLoadBytes(load);
     return (
         <div className={error ? "status error" : "status"}>
-            <p>{label}</p>
-            {fraction === null || error
+            <p>{load.label}</p>
+            {!error && load.detail ? <p className="status-detail">{load.detail}</p> : null}
+            {bytes === null ? null : <p className="status-bytes">{bytes}</p>}
+            {load.fraction === null || error
                 ? null
                 : (
-                    <div className="progress" role="progressbar" aria-valuenow={Math.round(fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
-                        <span style={{ width: `${Math.round(fraction * 100)}%` }} />
+                    <div className="progress" role="progressbar" aria-valuenow={Math.round(load.fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
+                        <span style={{ width: `${Math.round(load.fraction * 100)}%` }} />
                     </div>
                 )}
         </div>
     );
+}
+
+function formatLoadBytes(load: LoadProgress): string | null {
+    if (load.received === undefined)
+        return null;
+    const received = `${(load.received / 1_000_000).toFixed(1)} MB`;
+    const total = load.total != null && Number.isFinite(load.total)
+        ? ` / ${(load.total / 1_000_000).toFixed(1)} MB`
+        : "";
+    const cache = load.label === "Loading cached weights" ? " from cache" : "";
+    return `${received}${total}${cache}`;
 }
 
 function Reply({ tokens, live, onHover }: { tokens: ViewToken[]; live: boolean; onHover: (contextIndex: number | null) => void }) {

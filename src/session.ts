@@ -105,7 +105,7 @@ export class Session {
     private encoder: Encoder | null = null;
     private contextIds: number[] = [];
     private phase: Phase = "loading";
-    private load: LoadProgress = { label: "Starting the runtime", fraction: null };
+    private load: LoadProgress = { label: "Starting the runtime", detail: null, fraction: null };
     private error: string | null = null;
     private contextNote: string | null = null;
     private backendLabel = "—";
@@ -149,7 +149,7 @@ export class Session {
     async boot(): Promise<void> {
         this.phase = "loading";
         this.webgpuHelp = false;
-        this.load = { label: "Starting the runtime", fraction: null };
+        this.load = { label: "Starting the runtime", detail: null, fraction: null };
         this.emit();
         try {
             try {
@@ -158,7 +158,7 @@ export class Session {
             catch {
                 this.webgpuHelp = true;
                 this.phase = "ready";
-                this.load = { label: "", fraction: null };
+                this.load = { label: "", detail: null, fraction: null };
                 this.emit();
                 return;
             }
@@ -169,7 +169,7 @@ export class Session {
                 this.load = progress;
                 this.emit();
             });
-            this.load = { label: "Preparing the model", fraction: null };
+            this.load = { label: "Preparing the model", detail: null, fraction: null };
             this.emit();
             this.model = createChatGpt2();
             await loadBrowserWeights(this.model, state, progress => {
@@ -184,7 +184,7 @@ export class Session {
             this.loadStorage();
             if (this.active().turns.length > 0) {
                 this.phase = "restoring";
-                this.load = { label: "Restoring conversation", fraction: null };
+                this.load = { label: "Restoring conversation", detail: null, fraction: null };
                 this.emit();
                 try {
                     await this.prefill(this.active());
@@ -195,7 +195,7 @@ export class Session {
                 }
             }
             this.phase = "ready";
-            this.load = { label: "", fraction: null };
+            this.load = { label: "", detail: null, fraction: null };
         }
         catch (error) {
             this.phase = "error";
@@ -276,12 +276,12 @@ export class Session {
                 this.clearLive();
                 this.activeId = id;
                 this.phase = "restoring";
-                this.load = { label: "Restoring conversation", fraction: null };
+                this.load = { label: "Restoring conversation", detail: null, fraction: null };
                 this.emit();
                 this.resetCache();
                 await this.prefill(this.active());
                 this.phase = "ready";
-                this.load = { label: "", fraction: null };
+                this.load = { label: "", detail: null, fraction: null };
                 this.emit();
             });
         });
@@ -355,7 +355,7 @@ export class Session {
                 if (this.runId !== runId)
                     return null;
                 this.phase = "restoring";
-                this.load = { label: "Restoring branch", fraction: null };
+                this.load = { label: "Restoring branch", detail: null, fraction: null };
                 this.emit();
                 const replayed = await this.replaySuffix(reply);
                 if (replayed !== null && !reply.open)
@@ -367,14 +367,14 @@ export class Session {
             this.persist();
             if (resume) {
                 this.phase = "generating";
-                this.load = { label: "", fraction: null };
+                this.load = { label: "", detail: null, fraction: null };
                 this.emit();
                 await this.loop(runId, logits);
             }
             else {
                 this.publish(logits);
                 this.phase = "ready";
-                this.load = { label: "", fraction: null };
+                this.load = { label: "", detail: null, fraction: null };
                 this.emit();
             }
         });
