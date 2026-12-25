@@ -168,7 +168,7 @@ function formatLoadBytes(load: LoadProgress): string | null {
     const total = load.total != null && Number.isFinite(load.total)
         ? ` / ${(load.total / 1_000_000).toFixed(1)} MB`
         : "";
-    const cache = load.label === "Loading cached weights" ? " from cache" : "";
+    const cache = load.fromCache ? " from cache" : "";
     return `${received}${total}${cache}`;
 }
 

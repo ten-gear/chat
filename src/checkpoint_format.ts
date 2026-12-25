@@ -66,21 +66,36 @@ export function weightTargets(model: Module, state: TrainingState): Tensor[] {
     });
 }
 
+export function packedWeightShape(name: string, shape: readonly number[]): { inSize: number; outSize: number } | null {
+    if (!name.endsWith(".weights") || shape.length !== 2)
+        return null;
+    return { inSize: shape[0]!, outSize: shape[1]! };
+}
+
 // File order is [in, out]. Packing [out, in] makes the in axis contiguous, which is the
 // column-major GEMV. The shape stays [in, out] so the checkpoint manifest still matches.
-export function writeParameter(name: string, tensor: Tensor, values: Float32Array): void {
-    const shape = tensor.data._shape;
-    if (name.endsWith(".weights") && shape.length === 2) {
-        const inSize = shape[0]!;
-        const outSize = shape[1]!;
-        if (inSize * outSize !== values.length)
-            throw new Error(`parameter ${name} has ${values.length} values, expected ${inSize * outSize}`);
-        writeStorage(tensor.data._storage, transposeInOut(values, inSize, outSize));
+export function writePackedParameter(name: string, tensor: Tensor, values: Float32Array): void {
+    const packed = packedWeightShape(name, tensor.data._shape);
+    if (packed !== null) {
+        if (packed.inSize * packed.outSize !== values.length)
+            throw new Error(`parameter ${name} has ${values.length} values, expected ${packed.inSize * packed.outSize}`);
+        writeStorage(tensor.data._storage, values);
         tensor.data._stride[0] = 1;
-        tensor.data._stride[1] = inSize;
+        tensor.data._stride[1] = packed.inSize;
         return;
     }
     writeStorage(tensor.data._storage, values);
+}
+
+export function writeParameter(name: string, tensor: Tensor, values: Float32Array): void {
+    const packed = packedWeightShape(name, tensor.data._shape);
+    if (packed !== null) {
+        if (packed.inSize * packed.outSize !== values.length)
+            throw new Error(`parameter ${name} has ${values.length} values, expected ${packed.inSize * packed.outSize}`);
+        writePackedParameter(name, tensor, transposeInOut(values, packed.inSize, packed.outSize));
+        return;
+    }
+    writePackedParameter(name, tensor, values);
 }
 
 function transposeInOut(values: Float32Array, inSize: number, outSize: number): Float32Array {

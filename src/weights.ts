@@ -1,8 +1,9 @@
 import {
     assertSameNumbers,
+    packedWeightShape,
     parseTrainingState,
     weightTargets,
-    writeParameter,
+    writePackedParameter,
     type TrainingState,
 } from "./checkpoint_format.js";
 import { gpt2ModelConfig } from "./gpt2_config.js";
@@ -20,6 +21,7 @@ export type LoadProgress = {
     fraction: number | null;
     received?: number;
     total?: number | null;
+    fromCache?: boolean;
 };
 
 const CHECKPOINT_DETAIL = "Some simple sanity checks before downloading or loading the weights.";
@@ -60,63 +62,96 @@ export async function loadBrowserWeights(
     state: TrainingState,
     onProgress: (progress: LoadProgress) => void,
 ): Promise<void> {
-    const cacheKey = `${TENSORS_URL}?step=${state.step}`;
-    const cache = await openWeightCache();
-    const cached = cache ? await cache.match(cacheKey) : undefined;
-    const response = cached ?? await fetchWeights(TENSORS_URL, "model.safetensors");
+    const { response, fromCache, total } = await openWeightResponse(state, onProgress);
     if (response.body === null)
         throw new Error(`Could not download model.safetensors from ${WEIGHTS_REPO}.`);
-    const storing = cached === undefined && cache
-        ? cache.put(cacheKey, response.clone()).then(() => dropOtherSteps(cache, cacheKey)).catch(() => {})
-        : Promise.resolve();
-    const lengthHeader = response.headers.get("content-length");
-    const declared = lengthHeader === null ? null : Number(lengthHeader);
-    const total = declared !== null && Number.isFinite(declared) && declared >= 0 ? declared : null;
-    const fromCache = cached !== undefined;
     const downloadLabel = fromCache ? "Loading cached weights" : "Downloading weights";
-    onProgress({
+    const report = (progress: LoadProgress) => onProgress({ ...progress, fromCache });
+    report({
         label: downloadLabel,
         detail: DOWNLOAD_DETAIL,
         fraction: total !== null && total > 0 ? 0 : null,
         received: 0,
         total,
     });
-    const bytes = await readBody(response.body, total, (received, expected) => {
-        onProgress({
-            label: downloadLabel,
-            detail: DOWNLOAD_DETAIL,
-            fraction: expected !== null && expected > 0 ? Math.min(1, received / expected) : null,
-            received,
-            total: expected,
-        });
-    });
-    await storing;
-    const { tensors, data } = parseSafetensors(bytes);
-    assertSafetensors(tensors, state);
 
-    const targets = weightTargets(model, state);
     const totalValues = state.parameters.reduce((sum, record) => sum + record.numel, 0);
     let written = 0;
-    for (let index = 0; index < state.parameters.length; index++) {
-        const record = state.parameters[index]!;
-        const tensor = tensors.get(record.name)!;
-        const values = await expandFloat16(data.subarray(tensor.start, tensor.end), done => {
-            onProgress({
-                label: "Expanding weights",
-                detail: EXPAND_DETAIL,
-                fraction: (written + done) / totalValues,
-            });
+    let readingHeader = true;
+    const stream = new ByteStream(response.body, total, received => {
+        report({
+            label: readingHeader ? downloadLabel : "Expanding weights",
+            detail: readingHeader ? DOWNLOAD_DETAIL : EXPAND_DETAIL,
+            fraction: readingHeader
+                ? (total !== null && total > 0 ? Math.min(1, received / total) : null)
+                : written / totalValues,
+            received,
+            total,
         });
-        writeParameter(record.name, targets[index]!, values);
-        written += record.numel;
-        onProgress({
+    });
+    const headerLength = readHeaderLength(await stream.readExact(8), total);
+    const tensors = parseSafetensorsHeader(await stream.readExact(headerLength));
+    assertSafetensors(tensors, state);
+    readingHeader = false;
+
+    const targets = weightTargets(model, state);
+    const packed = new Map(state.parameters.map((record, index) => [record.name, {
+        record,
+        tensor: targets[index]!,
+    }]));
+    const ordered = [...tensors.entries()].sort((left, right) => left[1].start - right[1].start || left[1].end - right[1].end);
+    report({
+        label: "Expanding weights",
+        detail: EXPAND_DETAIL,
+        fraction: 0,
+        received: stream.received,
+        total,
+    });
+    let cursor = 0;
+    for (let index = 0; index < ordered.length; index++) {
+        const [name, tensor] = ordered[index]!;
+        if (tensor.start < cursor)
+            throw new Error(`model.safetensors tensor ${name} overlaps the previous tensor`);
+        if (tensor.start > cursor)
+            await stream.skip(tensor.start - cursor);
+        const target = packed.get(name);
+        if (target === undefined)
+            throw new Error(`model.safetensors tensor ${name} is not in the checkpoint`);
+        const bytes = await stream.readExact(tensor.end - tensor.start);
+        cursor = tensor.end;
+        const layout = packedWeightShape(name, target.record.shape);
+        const values = layout === null
+            ? await expandFloat16(bytes, done => {
+                report({
+                    label: "Expanding weights",
+                    detail: EXPAND_DETAIL,
+                    fraction: (written + done) / totalValues,
+                    received: stream.received,
+                    total,
+                });
+            })
+            : await expandFloat16Transposed(bytes, layout.inSize, layout.outSize, done => {
+                report({
+                    label: "Expanding weights",
+                    detail: EXPAND_DETAIL,
+                    fraction: (written + done) / totalValues,
+                    received: stream.received,
+                    total,
+                });
+            });
+        writePackedParameter(name, target.tensor, values);
+        written += target.record.numel;
+        report({
             label: "Expanding weights",
             detail: EXPAND_DETAIL,
             fraction: written / totalValues,
+            received: stream.received,
+            total,
         });
-        if (record.numel > EXPAND_CHUNK || index % 8 === 0 || index === state.parameters.length - 1)
+        if (target.record.numel > EXPAND_CHUNK || index % 8 === 0 || index === ordered.length - 1)
             await pause();
     }
+    await stream.finish();
 }
 
 // Syncing function for weights so we don't have to download the weights every time the page is loaded
@@ -164,23 +199,109 @@ async function fetchWeights(url: string, label: string): Promise<Response> {
     return response;
 }
 
-function parseSafetensors(bytes: Uint8Array): { tensors: Map<string, Safetensor>; data: Uint8Array } {
-    if (bytes.byteLength < 8)
+async function openWeightResponse(
+    state: TrainingState,
+    onProgress: (progress: LoadProgress) => void,
+): Promise<{ response: Response; fromCache: boolean; total: number | null }> {
+    const cacheKey = `${TENSORS_URL}?step=${state.step}`;
+    const cache = await openWeightCache();
+    if (cache !== null) {
+        const cached = await cache.match(cacheKey);
+        if (cached !== undefined)
+            return { response: cached, fromCache: true, total: contentLength(cached) };
+        const fetched = await fetchWeights(TENSORS_URL, "model.safetensors");
+        const total = contentLength(fetched);
+        try {
+            await cache.put(cacheKey, trackDownload(fetched, total, onProgress));
+            await dropOtherSteps(cache, cacheKey);
+            const stored = await cache.match(cacheKey);
+            if (stored !== undefined)
+                return { response: stored, fromCache: false, total: contentLength(stored) ?? total };
+        }
+        catch {
+            // The first response body is consumed by cache.put, so a failed store retries the download.
+        }
+        const retry = await fetchWeights(TENSORS_URL, "model.safetensors");
+        return { response: retry, fromCache: false, total: contentLength(retry) };
+    }
+    const fetched = await fetchWeights(TENSORS_URL, "model.safetensors");
+    return { response: fetched, fromCache: false, total: contentLength(fetched) };
+}
+
+function trackDownload(
+    response: Response,
+    total: number | null,
+    onProgress: (progress: LoadProgress) => void,
+): Response {
+    if (response.body === null)
+        return response;
+    let received = 0;
+    onProgress({
+        label: "Downloading weights",
+        detail: DOWNLOAD_DETAIL,
+        fraction: total !== null && total > 0 ? 0 : null,
+        received: 0,
+        total,
+    });
+    const reader = response.body.getReader();
+    const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            const { done, value } = await reader.read();
+            if (done) {
+                controller.close();
+                return;
+            }
+            if (value !== undefined && value.byteLength > 0) {
+                received += value.byteLength;
+                onProgress({
+                    label: "Downloading weights",
+                    detail: DOWNLOAD_DETAIL,
+                    fraction: total !== null && total > 0 ? Math.min(1, received / total) : null,
+                    received,
+                    total,
+                });
+                controller.enqueue(value);
+            }
+        },
+        cancel(reason) {
+            return reader.cancel(reason);
+        },
+    });
+    return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+    });
+}
+
+function contentLength(response: Response): number | null {
+    const lengthHeader = response.headers.get("content-length");
+    const declared = lengthHeader === null ? null : Number(lengthHeader);
+    return declared !== null && Number.isFinite(declared) && declared >= 0 ? declared : null;
+}
+
+function readHeaderLength(prefix: Uint8Array, total: number | null): number {
+    if (prefix.byteLength < 8)
         throw new Error("model.safetensors is too small");
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const view = new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength);
     const headerLength = Number(view.getBigUint64(0, true));
-    if (!Number.isSafeInteger(headerLength) || headerLength < 2 || 8 + headerLength > bytes.byteLength)
+    if (!Number.isSafeInteger(headerLength) || headerLength < 2)
         throw new Error("model.safetensors header is invalid");
+    if (total !== null && 8 + headerLength > total)
+        throw new Error("model.safetensors header is invalid");
+    return headerLength;
+}
+
+function parseSafetensorsHeader(bytes: Uint8Array): Map<string, Safetensor> {
     let header: unknown;
     try {
-        header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headerLength)));
+        header = JSON.parse(new TextDecoder().decode(bytes));
     }
     catch {
         throw new Error("model.safetensors header is not valid JSON");
     }
     if (!isRecord(header))
         throw new Error("model.safetensors header is invalid");
-    const data = bytes.subarray(8 + headerLength);
     const tensors = new Map<string, Safetensor>();
     for (const [name, value] of Object.entries(header)) {
         if (name === "__metadata__")
@@ -198,11 +319,11 @@ function parseSafetensors(bytes: Uint8Array): { tensors: Map<string, Safetensor>
         const end = offsets[1];
         if (typeof start !== "number" || typeof end !== "number" || !Number.isInteger(start) || !Number.isInteger(end))
             throw new Error(`model.safetensors tensor ${name} has invalid offsets`);
-        if (start < 0 || end < start || end > data.byteLength)
+        if (start < 0 || end < start)
             throw new Error(`model.safetensors tensor ${name} points outside the file`);
         tensors.set(name, { dtype, shape: shape as number[], start, end });
     }
-    return { tensors, data };
+    return tensors;
 }
 
 function assertSafetensors(tensors: Map<string, Safetensor>, state: TrainingState): void {
@@ -227,20 +348,54 @@ async function expandFloat16(bytes: Uint8Array, onSlice: (done: number) => void)
     const count = bytes.byteLength / 2;
     const out = new Float32Array(count);
     const bits = new Uint32Array(out.buffer);
-    const aligned = LITTLE_ENDIAN && bytes.byteOffset % 2 === 0;
-    const halves = aligned ? new Uint16Array(bytes.buffer, bytes.byteOffset, count) : null;
-    const view = aligned ? null : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const halves = float16View(bytes, count);
     for (let start = 0; start < count; start += EXPAND_CHUNK) {
         const end = Math.min(count, start + EXPAND_CHUNK);
-        for (let index = start; index < end; index++) {
-            const half = halves !== null ? halves[index]! : view!.getUint16(index * 2, true);
-            bits[index] = float16BitsToFloat32(half);
+        for (let index = start; index < end; index++)
+            bits[index] = float16BitsToFloat32(halves(index));
+        onSlice(end);
+        if (end < count)
+            await pause();
+    }
+    return out;
+}
+
+async function expandFloat16Transposed(
+    bytes: Uint8Array,
+    inSize: number,
+    outSize: number,
+    onSlice: (done: number) => void,
+): Promise<Float32Array> {
+    if (bytes.byteLength % 2 !== 0)
+        throw new Error("float16 tensor length is not even");
+    const count = bytes.byteLength / 2;
+    if (inSize * outSize !== count)
+        throw new Error(`float16 tensor has ${count} values, expected ${inSize * outSize}`);
+    const out = new Float32Array(count);
+    const bits = new Uint32Array(out.buffer);
+    const halves = float16View(bytes, count);
+    for (let start = 0; start < count; start += EXPAND_CHUNK) {
+        const end = Math.min(count, start + EXPAND_CHUNK);
+        for (let src = start; src < end; src++) {
+            const row = Math.trunc(src / outSize);
+            const column = src - row * outSize;
+            bits[column * inSize + row] = float16BitsToFloat32(halves(src));
         }
         onSlice(end);
         if (end < count)
             await pause();
     }
     return out;
+}
+
+function float16View(bytes: Uint8Array, count: number): (index: number) => number {
+    const aligned = LITTLE_ENDIAN && bytes.byteOffset % 2 === 0;
+    if (aligned) {
+        const halves = new Uint16Array(bytes.buffer, bytes.byteOffset, count);
+        return index => halves[index]!;
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return index => view.getUint16(index * 2, true);
 }
 
 function float16BitsToFloat32(half: number): number {
@@ -263,50 +418,79 @@ function float16BitsToFloat32(half: number): number {
     return sign | ((exponent + 112) << 23) | (fraction << 13);
 }
 
-async function readBody(
-    body: ReadableStream<Uint8Array>,
-    expected: number | null,
-    onBytes: (received: number, total: number | null) => void,
-): Promise<Uint8Array> {
-    const reader = body.getReader();
-    if (expected !== null && Number.isFinite(expected) && expected >= 0) {
-        const bytes = new Uint8Array(expected);
-        let offset = 0;
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done)
-                break;
-            if (value === undefined)
-                continue;
-            if (offset + value.byteLength > bytes.byteLength)
-                throw new Error(`model.safetensors is larger than its declared size of ${expected} bytes`);
-            bytes.set(value, offset);
-            offset += value.byteLength;
-            onBytes(offset, expected);
+class ByteStream {
+    received = 0;
+    private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+    private chunk: Uint8Array | null = null;
+    private offset = 0;
+    private ended = false;
+
+    constructor(
+        body: ReadableStream<Uint8Array>,
+        private readonly expected: number | null,
+        private readonly onBytes: (received: number) => void,
+    ) {
+        this.reader = body.getReader();
+    }
+
+    async readExact(count: number): Promise<Uint8Array> {
+        const out = new Uint8Array(count);
+        let filled = 0;
+        while (filled < count) {
+            if (!await this.fill())
+                throw new Error("model.safetensors ended early");
+            const take = Math.min(count - filled, this.chunk!.byteLength - this.offset);
+            out.set(this.chunk!.subarray(this.offset, this.offset + take), filled);
+            filled += take;
+            this.consume(take);
         }
-        if (offset !== expected)
-            throw new Error(`model.safetensors is ${offset} bytes, expected ${expected}`);
-        return bytes;
+        return out;
     }
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done)
-            break;
-        if (value === undefined)
-            continue;
-        chunks.push(value);
-        received += value.byteLength;
-        onBytes(received, null);
+
+    async skip(count: number): Promise<void> {
+        let left = count;
+        while (left > 0) {
+            if (!await this.fill())
+                throw new Error("model.safetensors ended early");
+            const take = Math.min(left, this.chunk!.byteLength - this.offset);
+            left -= take;
+            this.consume(take);
+        }
     }
-    const bytes = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
+
+    async finish(): Promise<void> {
+        while (await this.fill())
+            this.consume(this.chunk!.byteLength - this.offset);
+        if (this.expected !== null && this.received !== this.expected)
+            throw new Error(`model.safetensors is ${this.received} bytes, expected ${this.expected}`);
     }
-    return bytes;
+
+    private async fill(): Promise<boolean> {
+        if (this.chunk !== null && this.offset < this.chunk.byteLength)
+            return true;
+        this.chunk = null;
+        this.offset = 0;
+        while (!this.ended) {
+            const { done, value } = await this.reader.read();
+            if (done) {
+                this.ended = true;
+                return false;
+            }
+            if (value !== undefined && value.byteLength > 0) {
+                this.chunk = value;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private consume(count: number): void {
+        this.offset += count;
+        this.received += count;
+        if (this.expected !== null && this.received > this.expected)
+            throw new Error(`model.safetensors is larger than its declared size of ${this.expected} bytes`);
+        this.onBytes(this.received);
+    }
 }
 
 function pause(): Promise<void> {
