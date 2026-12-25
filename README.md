@@ -2,7 +2,7 @@
 
 A website like chatgpt for running the 162M Parameter model locally.
 
-Weights: https://huggingface.co/alexwmson/TenGear-llm. The training run of the model can be found at [ten-gear/llmtraining](https://github.com/ten-gear/llmtraining). The website uses [`TenGear`](https://www.npmjs.com/package/tengear) v0.3.0.
+Weights: https://huggingface.co/alexwmson/TenGear-llm. The training run of the model can be found at [ten-gear/llmtraining](https://github.com/ten-gear/llmtraining). The website uses [`TenGear`](https://www.npmjs.com/package/tengear) v0.4.1.
 
 ## Run
 

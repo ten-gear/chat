@@ -171,7 +171,7 @@ export class Session {
             });
             this.load = { label: "Preparing the model", detail: null, fraction: null };
             this.emit();
-            this.model = createChatGpt2();
+            this.model = await createChatGpt2();
             await loadBrowserWeights(this.model, state, progress => {
                 this.load = progress;
                 this.emit();
@@ -589,16 +589,10 @@ export class Session {
             const data = TensorData.empty([1, ids.length]);
             writeStorage(data._storage, values);
             const forwarded = await model.forwardCaptured(new Tensor(data), capture);
-            const flat = await forwarded.logits.toFloat32();
-            const shape = forwarded.logits.shape();
-            const time = shape[1]!;
-            const vocab = shape[2]!;
-            if (time !== ids.length)
-                throw new Error(`logits cover ${time} positions, expected ${ids.length}`);
-            const row = new Float32Array(vocab);
-            row.set(flat.subarray((time - 1) * vocab, time * vocab));
+            if (forwarded.logits.length !== gpt2ModelConfig.vocab)
+                throw new Error(`logits cover ${forwarded.logits.length} tokens, expected ${gpt2ModelConfig.vocab}`);
             const attention = forwarded.attention === null ? null : new Float32Array(forwarded.attention);
-            return { logits: row, attention };
+            return { logits: forwarded.logits, attention };
         });
         return { ...result, ms: performance.now() - started };
     }

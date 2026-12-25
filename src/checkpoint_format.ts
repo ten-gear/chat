@@ -1,4 +1,5 @@
 import { Module, Parameter, Tensor, TensorData, writeStorage } from "tengear";
+import { type ChatGPT2 } from "./model.js";
 
 export const CHECKPOINT_VERSION = 1;
 
@@ -64,6 +65,105 @@ export function weightTargets(model: Module, state: TrainingState): Tensor[] {
             throw new Error(`parameter ${record.name} shape does not match the checkpoint`);
         return tensor;
     });
+}
+
+export function assertChatCheckpoint(model: ChatGPT2, state: TrainingState): void {
+    if (!model.split) {
+        weightTargets(model, state);
+        return;
+    }
+    assertSplitCheckpoint(model, state);
+}
+
+// The split chat model no longer has embed.table, head.weights, or head.bias, so the
+// checkpoint manifest is checked against the original names and the half-width tensors.
+export function assertSplitCheckpoint(model: ChatGPT2, state: TrainingState): void {
+    if (state.model.vocab !== model.vocab || state.model.nEmbd !== model.nEmbd)
+        throw new Error("checkpoint model config does not match the split chat model");
+    if (model.vocab % 2 !== 0 || model.vocabHalf * 2 !== model.vocab)
+        throw new Error("the chat vocabulary must split into two equal halves");
+    const named = new Map(model.namedParameters());
+    const expected = new Set<string>();
+    for (const record of state.parameters) {
+        if (record.name === "embed.table") {
+            assertRecordShape(record, [model.vocab, model.nEmbd]);
+            assertNamedTensor(named, "embedLow.table", [model.vocabHalf, model.nEmbd]);
+            assertNamedTensor(named, "embedHigh.table", [model.vocabHalf, model.nEmbd]);
+            expected.add("embedLow.table");
+            expected.add("embedHigh.table");
+            continue;
+        }
+        if (record.name === "head.weights") {
+            assertRecordShape(record, [model.nEmbd, model.vocab]);
+            assertNamedTensor(named, "headLow.weights", [model.nEmbd, model.vocabHalf]);
+            assertNamedTensor(named, "headHigh.weights", [model.nEmbd, model.vocabHalf]);
+            expected.add("headLow.weights");
+            expected.add("headHigh.weights");
+            continue;
+        }
+        if (record.name === "head.bias") {
+            assertRecordShape(record, [model.vocab]);
+            assertNamedTensor(named, "headLow.bias", [model.vocabHalf]);
+            assertNamedTensor(named, "headHigh.bias", [model.vocabHalf]);
+            expected.add("headLow.bias");
+            expected.add("headHigh.bias");
+            continue;
+        }
+        const tensor = namedTensor(named, record.name);
+        assertContiguous(record.name, tensor);
+        if (!sameShape(tensor.data._shape, record.shape) || tensor.data.size !== record.numel)
+            throw new Error(`parameter ${record.name} shape does not match the checkpoint`);
+        expected.add(record.name);
+    }
+    if (named.size !== expected.size)
+        throw new Error(`checkpoint has ${state.parameters.length} parameters, split model has ${named.size}`);
+    for (const name of named.keys()) {
+        if (!expected.has(name))
+            throw new Error(`model parameter ${name} is missing from the checkpoint`);
+    }
+}
+
+// packed is true when values are already in [out, in] order, as the browser loader expands them.
+export function writeChatCheckpointTensor(
+    model: ChatGPT2,
+    record: ParameterRecord,
+    values: Float32Array,
+    packed: boolean,
+): void {
+    if (values.length !== record.numel)
+        throw new Error(`parameter ${record.name} has ${values.length} values, expected ${record.numel}`);
+    const named = new Map(model.namedParameters());
+    if (!model.split) {
+        const tensor = namedTensor(named, record.name);
+        if (packed)
+            writePackedParameter(record.name, tensor, values);
+        else
+            writeParameter(record.name, tensor, values);
+        return;
+    }
+    if (record.name === "embed.table") {
+        const half = model.vocabHalf * model.nEmbd;
+        writePackedParameter("embedLow.table", namedTensor(named, "embedLow.table"), values.subarray(0, half));
+        writePackedParameter("embedHigh.table", namedTensor(named, "embedHigh.table"), values.subarray(half));
+        return;
+    }
+    if (record.name === "head.bias") {
+        writePackedParameter("headLow.bias", namedTensor(named, "headLow.bias"), values.subarray(0, model.vocabHalf));
+        writePackedParameter("headHigh.bias", namedTensor(named, "headHigh.bias"), values.subarray(model.vocabHalf));
+        return;
+    }
+    if (record.name === "head.weights") {
+        const packedValues = packed ? values : transposeInOut(values, model.nEmbd, model.vocab);
+        const half = model.vocabHalf * model.nEmbd;
+        writePackedParameter("headLow.weights", namedTensor(named, "headLow.weights"), packedValues.subarray(0, half));
+        writePackedParameter("headHigh.weights", namedTensor(named, "headHigh.weights"), packedValues.subarray(half));
+        return;
+    }
+    const tensor = namedTensor(named, record.name);
+    if (packed)
+        writePackedParameter(record.name, tensor, values);
+    else
+        writeParameter(record.name, tensor, values);
 }
 
 export function packedWeightShape(name: string, shape: readonly number[]): { inSize: number; outSize: number } | null {
@@ -153,6 +253,28 @@ function parameterMap(model: Module, state: TrainingState): Map<string, Paramete
             throw new Error(`model parameter ${parameterName} is missing from the checkpoint`);
     }
     return named;
+}
+
+function namedTensor(named: Map<string, Parameter>, name: string): Tensor {
+    const parameter = named.get(name);
+    if (parameter === undefined)
+        throw new Error(`checkpoint parameter ${name} is not in the model`);
+    const tensor = parameter.value;
+    if (!(tensor instanceof Tensor))
+        throw new Error(`parameter ${name} is not a tensor`);
+    return tensor;
+}
+
+function assertNamedTensor(named: Map<string, Parameter>, name: string, shape: number[]): void {
+    const tensor = namedTensor(named, name);
+    assertContiguous(name, tensor);
+    if (!sameShape(tensor.data._shape, shape) || tensor.data.size !== shape.reduce((total, dim) => total * dim, 1))
+        throw new Error(`parameter ${name} shape does not match the split chat model`);
+}
+
+function assertRecordShape(record: ParameterRecord, shape: number[]): void {
+    if (!sameShape(record.shape, shape) || record.numel !== shape.reduce((total, dim) => total * dim, 1))
+        throw new Error(`checkpoint parameter ${record.name} shape does not match the chat model`);
 }
 
 function assertContiguous(name: string, tensor: Tensor): void {

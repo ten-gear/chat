@@ -1,9 +1,9 @@
 import {
     assertSameNumbers,
+    assertChatCheckpoint,
     packedWeightShape,
     parseTrainingState,
-    weightTargets,
-    writePackedParameter,
+    writeChatCheckpointTensor,
     type TrainingState,
 } from "./checkpoint_format.js";
 import { gpt2ModelConfig } from "./gpt2_config.js";
@@ -94,11 +94,8 @@ export async function loadBrowserWeights(
     assertSafetensors(tensors, state);
     readingHeader = false;
 
-    const targets = weightTargets(model, state);
-    const packed = new Map(state.parameters.map((record, index) => [record.name, {
-        record,
-        tensor: targets[index]!,
-    }]));
+    assertChatCheckpoint(model, state);
+    const packed = new Map(state.parameters.map(record => [record.name, record]));
     const ordered = [...tensors.entries()].sort((left, right) => left[1].start - right[1].start || left[1].end - right[1].end);
     report({
         label: "Expanding weights",
@@ -114,12 +111,12 @@ export async function loadBrowserWeights(
             throw new Error(`model.safetensors tensor ${name} overlaps the previous tensor`);
         if (tensor.start > cursor)
             await stream.skip(tensor.start - cursor);
-        const target = packed.get(name);
-        if (target === undefined)
+        const record = packed.get(name);
+        if (record === undefined)
             throw new Error(`model.safetensors tensor ${name} is not in the checkpoint`);
         const bytes = await stream.readExact(tensor.end - tensor.start);
         cursor = tensor.end;
-        const layout = packedWeightShape(name, target.record.shape);
+        const layout = packedWeightShape(name, record.shape);
         const values = layout === null
             ? await expandFloat16(bytes, done => {
                 report({
@@ -139,8 +136,8 @@ export async function loadBrowserWeights(
                     total,
                 });
             });
-        writePackedParameter(name, target.tensor, values);
-        written += target.record.numel;
+        writeChatCheckpointTensor(model, record, values, true);
+        written += record.numel;
         report({
             label: "Expanding weights",
             detail: EXPAND_DETAIL,
@@ -148,7 +145,7 @@ export async function loadBrowserWeights(
             received: stream.received,
             total,
         });
-        if (target.record.numel > EXPAND_CHUNK || index % 8 === 0 || index === ordered.length - 1)
+        if (record.numel > EXPAND_CHUNK || index % 8 === 0 || index === ordered.length - 1)
             await pause();
     }
     await stream.finish();

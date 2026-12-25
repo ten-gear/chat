@@ -30,17 +30,17 @@ async function sampleSpan(model: ChatGPT2, ids: number[], temperature: number): 
         const values = Float32Array.from(ids);
         const data = TensorData.empty([1, ids.length]);
         writeStorage(data._storage, values);
-        const logits = model.forward(new Tensor(data));
-        const [, time, vocab] = logits.shape();
-        if (time !== ids.length)
-            throw new Error(`logits cover ${time} positions, expected ${ids.length}`);
-        return logits.toFloat32().then(flat => pickToken(flat, (time - 1) * vocab, vocab, temperature));
+        return model.forwardCaptured(new Tensor(data), false).then(({ logits }) => {
+            if (logits.length !== gpt2ModelConfig.vocab)
+                throw new Error(`logits cover ${logits.length} tokens, expected ${gpt2ModelConfig.vocab}`);
+            return pickToken(logits, 0, logits.length, temperature);
+        });
     });
 }
 
 async function chat(): Promise<void> {
     await initBackend({ backend: "webgpu" });
-    const model = createChatGpt2();
+    const model = await createChatGpt2();
     const loaded = await loadModelWeights(WEIGHTS, model, gpt2ModelConfig);
     if (loaded === null)
         throw new Error(`no checkpoint in ${WEIGHTS}`);

@@ -1,17 +1,17 @@
 import { existsSync } from "node:fs";
 import { open, readFile, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { Module } from "tengear";
 import {
     assertSameNumbers,
+    assertChatCheckpoint,
     checkpointStep,
     parseTrainingState,
     weightBytes,
-    weightTargets,
-    writeParameter,
+    writeChatCheckpointTensor,
     type CheckpointModelConfig,
     type TrainingState,
 } from "./checkpoint_format.js";
+import { type ChatGPT2 } from "./model.js";
 
 export type { CheckpointModelConfig } from "./checkpoint_format.js";
 
@@ -20,15 +20,15 @@ const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 // Copies model.bin onto the parameters. Adam moments, the step counter, and the saved hyperparameters stay unused.
 export async function loadModelWeights(
     root: string,
-    model: Module,
+    model: ChatGPT2,
     expectedModel: CheckpointModelConfig,
 ): Promise<{ step: number } | null> {
     const opened = await openLatest(root);
     if (opened === null)
         return null;
     assertSameNumbers("model", expectedModel, opened.state.model);
-    const tensors = weightTargets(model, opened.state);
-    await loadModelFile(join(opened.directory, "model.bin"), opened.state, tensors);
+    assertChatCheckpoint(model, opened.state);
+    await loadModelFile(join(opened.directory, "model.bin"), opened.state, model);
     return { step: opened.state.step };
 }
 
@@ -48,16 +48,13 @@ async function openLatest(root: string): Promise<{ directory: string; state: Tra
     return { directory, state };
 }
 
-async function loadModelFile(path: string, state: TrainingState, tensors: ReturnType<typeof weightTargets>): Promise<void> {
+async function loadModelFile(path: string, state: TrainingState, model: ChatGPT2): Promise<void> {
     await assertByteSize(path, weightBytes(state), "model.bin");
     const file = await open(path, "r");
     try {
         for (let index = 0; index < state.parameters.length; index++) {
             const record = state.parameters[index]!;
-            const tensor = tensors[index];
-            if (tensor === undefined)
-                throw new Error(`checkpoint parameter ${record.name} is not in the model`);
-            writeParameter(record.name, tensor, await readFloat32(file, record.numel));
+            writeChatCheckpointTensor(model, record, await readFloat32(file, record.numel), false);
         }
     }
     finally {
