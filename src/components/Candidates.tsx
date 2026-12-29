@@ -20,8 +20,8 @@ export function Candidates({
         <section className="card candidates">
             <h2>Next-token candidates</h2>
             <p className="sub desktop-only">{probabilityLine}</p>
-            <p className="hint desktop-only">Click a token to branch the reply from here</p>
-            <p className="sub mobile-only">{probabilityLine} · tap one to branch</p>
+            <p className="hint desktop-only">Click a token to append it and continue</p>
+            <p className="sub mobile-only">{probabilityLine} · tap one to append</p>
             {candidates.length === 0
                 ? <p className="empty-candidates">Tokens show up here while the model is writing.</p>
                 : (

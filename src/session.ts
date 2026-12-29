@@ -31,7 +31,6 @@ export type ViewTurn =
     | {
         role: "assistant";
         tokens: ViewToken[];
-        fork: { step: number; index: number; count: number } | null;
         caption: string | null;
         live: boolean;
     };
@@ -58,7 +57,6 @@ export type View = {
     sampledLabel: string | null;
     canSend: boolean;
     canPause: boolean;
-    canBranch: boolean;
     canReset: boolean;
     webgpuHelp: boolean;
 };
@@ -86,14 +84,6 @@ type Chat = {
     title: string;
     updatedAt: number;
     turns: Turn[];
-};
-
-type Fork = {
-    reply: Reply;
-    parent: TokenNode | null;
-    active: number;
-    count: number;
-    step: number;
 };
 
 type Encoder = ReturnType<typeof createGpt2Encoder>;
@@ -333,53 +323,6 @@ export class Session {
         this.emit();
     }
 
-    shiftBranch(delta: number): void {
-        if (this.busy || this.phase === "loading" || this.phase === "error" || this.phase === "restoring")
-            return;
-        const reply = this.lastReply();
-        if (reply === null || deepestFork(reply) === null)
-            return;
-        const fork = deepestFork(reply)!;
-        const next = mod(fork.active + delta, fork.count);
-        if (fork.parent === null)
-            reply.activeRoot = next;
-        else
-            fork.parent.active = next;
-        const resume = this.phase === "generating" && reply.open;
-        this.runId += 1;
-        const runId = this.runId;
-        this.choice = null;
-        this.emit();
-        this.task(async () => {
-            const logits = await this.withModel(async () => {
-                if (this.runId !== runId)
-                    return null;
-                this.phase = "restoring";
-                this.load = { label: "Restoring branch", detail: null, fraction: null };
-                this.emit();
-                const replayed = await this.replaySuffix(reply);
-                if (replayed !== null && !reply.open)
-                    await this.commitEnd();
-                return replayed;
-            });
-            if (logits === null || this.runId !== runId)
-                return;
-            this.persist();
-            if (resume) {
-                this.phase = "generating";
-                this.load = { label: "", detail: null, fraction: null };
-                this.emit();
-                await this.loop(runId, logits);
-            }
-            else {
-                this.publish(logits);
-                this.phase = "ready";
-                this.load = { label: "", detail: null, fraction: null };
-                this.emit();
-            }
-        });
-    }
-
     private async loop(runId: number, logits: Float32Array): Promise<void> {
         let pending = logits;
         while (this.runId === runId) {
@@ -414,15 +357,9 @@ export class Session {
             const produced = await this.withModel(async () => {
                 if (this.runId !== runId || this.model === null)
                     return null;
-                const sampledForFork = sampled === EOT ? token : sampled;
-                const { node, undo } = this.insertChosen(token, sampledForFork);
+                const { node, undo } = this.insertChosen(token);
                 const position = this.model.length;
                 node.contextIndex = position;
-                if (token !== sampledForFork) {
-                    const sibling = sampledSibling(this.lastReply(), node);
-                    if (sibling !== null)
-                        sibling.contextIndex = position;
-                }
                 this.emit();
                 try {
                     const result = await this.forwardIds([token], true);
@@ -471,19 +408,18 @@ export class Session {
         this.emit();
     }
 
-    private insertChosen(chosen: number, sampled: number): { node: TokenNode; undo: () => void } {
+    private insertChosen(chosen: number): { node: TokenNode; undo: () => void } {
         const reply = this.lastReply();
         if (reply === null)
             throw new Error("no reply is open");
         const position = this.model?.length ?? 0;
         const chosenNode = makeNode(chosen, position);
         const path = activePath(reply);
-        const extras = chosen === sampled ? [chosenNode] : [makeNode(sampled, position), chosenNode];
         if (path.length === 0) {
             const previousRoots = reply.roots;
             const previousActive = reply.activeRoot;
-            reply.roots = extras;
-            reply.activeRoot = extras.length - 1;
+            reply.roots = [chosenNode];
+            reply.activeRoot = 0;
             return {
                 node: chosenNode,
                 undo: () => {
@@ -495,7 +431,7 @@ export class Session {
         const parent = path[path.length - 1]!;
         const previousChildren = parent.children.slice();
         const previousActive = parent.active;
-        parent.children = [...parent.children, ...extras];
+        parent.children = [...parent.children, chosenNode];
         parent.active = parent.children.length - 1;
         return {
             node: chosenNode,
@@ -504,30 +440,6 @@ export class Session {
                 parent.active = previousActive;
             },
         };
-    }
-
-    private async replaySuffix(reply: Reply): Promise<Float32Array | null> {
-        const fork = deepestFork(reply);
-        if (fork === null || this.model === null)
-            return this.logits;
-        const suffix = activePath(reply).slice(fork.step - 1);
-        const first = suffix[0];
-        if (first === undefined)
-            return null;
-        const rewind = first.contextIndex;
-        if (rewind < 0 || rewind > this.contextIds.length)
-            throw new Error("branch is outside the context");
-        this.model.length = rewind;
-        this.contextIds.length = rewind;
-        let logits: Float32Array | null = null;
-        for (const node of suffix) {
-            node.contextIndex = this.model.length;
-            const result = await this.forwardIds([node.id], true);
-            node.attention = result.attention;
-            this.contextIds.push(node.id);
-            logits = result.logits;
-        }
-        return logits;
     }
 
     private nextSpan(content: string): number[] | null {
@@ -779,7 +691,6 @@ export class Session {
             sampledLabel: this.sampledId === null || this.encoder === null ? null : decodeToken(this.encoder, this.sampledId),
             canSend: this.phase === "ready" && this.model !== null,
             canPause: this.phase === "generating",
-            canBranch: this.phase === "generating" || this.phase === "ready",
             canReset: this.phase !== "loading" && this.model !== null && this.encoder !== null,
             webgpuHelp: this.webgpuHelp,
         };
@@ -841,7 +752,6 @@ export class Session {
         if (turn.role === "user")
             return { role: "user", content: turn.content };
         const path = activePath(turn.reply);
-        const fork = forkInfo(turn.reply);
         const hoveredHere = path.some(node => node.contextIndex === attention.hoverIndex);
         return {
             role: "assistant",
@@ -853,7 +763,6 @@ export class Session {
                 hovered: node.contextIndex === attention.hoverIndex,
                 interactive: node.attention !== null,
             })),
-            fork,
             caption: hoveredHere ? attention.caption : null,
             live: turn.reply.open && (this.phase === "generating" || this.phase === "restoring"),
         };
@@ -887,40 +796,6 @@ function visibleTokens(chat: Chat): TokenNode[] {
             tokens.push(...activePath(turn.reply));
     }
     return tokens;
-}
-
-function deepestFork(reply: Reply): Fork | null {
-    let found: Fork | null = null;
-    if (reply.roots.length > 1)
-        found = { reply, parent: null, active: reply.activeRoot, count: reply.roots.length, step: 1 };
-    const path = activePath(reply);
-    for (let index = 0; index < path.length; index++) {
-        const node = path[index]!;
-        if (node.children.length > 1)
-            found = { reply, parent: node, active: node.active, count: node.children.length, step: index + 2 };
-    }
-    return found;
-}
-
-function forkInfo(reply: Reply): { step: number; index: number; count: number } | null {
-    const fork = deepestFork(reply);
-    if (fork === null)
-        return null;
-    return { step: fork.step, index: fork.active, count: fork.count };
-}
-
-function sampledSibling(reply: Reply | null, chosen: TokenNode): TokenNode | null {
-    if (reply === null)
-        return null;
-    if (reply.roots.includes(chosen)) {
-        const other = reply.roots.find(node => node !== chosen);
-        return other ?? null;
-    }
-    for (const node of walk(reply)) {
-        if (node.children.includes(chosen))
-            return node.children.find(child => child !== chosen) ?? null;
-    }
-    return null;
 }
 
 function attentionBytes(chats: Chat[]): number {
@@ -1052,10 +927,6 @@ function clamp(value: number, min: number, max: number): number {
     if (Number.isNaN(value))
         return min;
     return Math.min(max, Math.max(min, value));
-}
-
-function mod(value: number, count: number): number {
-    return ((value % count) + count) % count;
 }
 
 function sleep(ms: number): Promise<void> {

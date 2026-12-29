@@ -33,8 +33,6 @@ export function App({ session }: { session: Session }) {
                     contextNote={view.contextNote}
                     turns={view.turns}
                     onHover={index => session.hover(index)}
-                    onBranch={delta => session.shiftBranch(delta)}
-                    canBranch={view.canBranch}
                     webgpuHelp={view.webgpuHelp}
                     chats={view.chats}
                     historyOpen={historyOpen}

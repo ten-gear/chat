@@ -12,8 +12,6 @@ export function Transcript({
     contextNote,
     turns,
     onHover,
-    onBranch,
-    canBranch,
     webgpuHelp,
     chats,
     historyOpen,
@@ -30,8 +28,6 @@ export function Transcript({
     contextNote: string | null;
     turns: ViewTurn[];
     onHover: (contextIndex: number | null) => void;
-    onBranch: (delta: number) => void;
-    canBranch: boolean;
     webgpuHelp: boolean;
     chats: ChatItem[];
     historyOpen: boolean;
@@ -106,14 +102,6 @@ export function Transcript({
                             }}
                         >
                             <Reply tokens={turn.tokens} live={turn.live} onHover={onHover} />
-                            {turn.fork ? (
-                                <p className="branch">
-                                    Branched at step {turn.fork.step}
-                                    <button type="button" onClick={() => onBranch(-1)} disabled={!canBranch} aria-label="Previous branch">‹</button>
-                                    <span>{turn.fork.index + 1} / {turn.fork.count}</span>
-                                    <button type="button" onClick={() => onBranch(1)} disabled={!canBranch} aria-label="Next branch">›</button>
-                                </p>
-                            ) : null}
                         </div>
                     ))}
                 {contextNote ? <p className="note">{contextNote}</p> : null}

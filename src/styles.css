@@ -274,7 +274,7 @@ a:hover { color: #111827; }
     border-radius: 1px;
 }
 
-.peek, .branch {
+.peek {
     margin: 0;
     border: 1px solid #e6e8ee;
     border-radius: 10px;
@@ -282,19 +282,6 @@ a:hover { color: #111827; }
     font-size: 12px;
     padding: 6px 10px;
 }
-
-.branch { display: flex; align-items: center; gap: 8px; }
-
-.branch button {
-    border: 0;
-    background: transparent;
-    color: #374151;
-    padding: 0 2px;
-    font-size: 16px;
-    line-height: 1;
-}
-
-.branch button:disabled { color: #c4c7ce; }
 
 .status { max-width: 460px; color: #4b5563; }
 
